@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no"/>
+<title>SCADA · Tejas 4 · Sistema de Bombeo</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800&family=Rajdhani:wght@500;600;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --bg-main:#070c10;--bg-card:#0e1820;--bg-inner:#080e14;
+  --border-dim:#1a2738;--border-mid:#243548;
+  --cyan:#00e5ff;--green:#00e676;--red:#ff1744;--yellow:#ffab00;--gray:#546e7a;
+  --text-primary:#eceff1;--text-secondary:#78909c;--text-dim:#37474f;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg-main);color:var(--text-primary);font-family:'Rajdhani',sans-serif;min-height:100vh;display:flex;flex-direction:column;overflow-x:hidden;}
+
+/* HEADER */
+header{background:linear-gradient(180deg,#0d1922 0%,var(--bg-main) 100%);padding:0 24px;height:56px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border-dim);position:relative;flex-shrink:0;}
+header::after{content:'';position:absolute;bottom:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,var(--cyan),transparent);opacity:.2;}
+.hdr-brand{display:flex;align-items:center;gap:14px;}
+.hdr-icon{width:34px;height:34px;border:2px solid var(--cyan);border-radius:8px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 10px rgba(0,229,255,.3);}
+.hdr-icon svg{width:18px;height:18px;fill:var(--cyan);}
+.hdr-title{font-family:'Orbitron',sans-serif;font-size:1rem;font-weight:800;letter-spacing:2px;}
+.hdr-subtitle{font-family:'Roboto Mono',monospace;font-size:.65rem;color:var(--text-secondary);letter-spacing:1px;margin-top:2px;}
+.hdr-right{display:flex;align-items:center;gap:16px;}
+.hdr-pill{background:var(--bg-card);border:1px solid var(--border-dim);border-radius:6px;padding:5px 12px;display:flex;align-items:center;gap:8px;}
+.hdr-pill-label{font-family:'Roboto Mono',monospace;font-size:.6rem;color:var(--text-secondary);text-transform:uppercase;}
+.hdr-pill-value{font-family:'Orbitron',sans-serif;font-size:.85rem;color:var(--cyan);}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);animation:blink 2s infinite;}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+.hdr-time{font-family:'Orbitron',sans-serif;font-size:1.1rem;color:var(--cyan);letter-spacing:2px;}
+
+/* MAIN */
+main{flex:1;display:flex;flex-direction:column;padding:20px 16px 10px;}
+.scene-label{font-family:'Roboto Mono',monospace;font-size:.65rem;letter-spacing:3px;color:var(--text-dim);text-transform:uppercase;margin-bottom:16px;border-left:2px solid var(--cyan);padding-left:10px;}
+.influx-error{display:none;background:rgba(255,23,68,.08);border:1px solid rgba(255,23,68,.3);border-radius:6px;padding:6px 12px;font-family:'Roboto Mono',monospace;font-size:.65rem;color:var(--red);margin-bottom:12px;letter-spacing:.5px;}
+
+/* SCENE */
+.scene-wrap{display:flex;flex-direction:column;position:relative;margin-bottom:16px;width:100%;}
+#pipe-overlay{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:1;overflow:visible;}
+.cards-row{display:flex;flex-direction:row;align-items:flex-start;gap:0;width:100%;position:relative;z-index:2;}
+.st-col{display:flex;flex-direction:column;align-items:center;flex:1;min-width:0;}
+#col-b1{margin-top:0px;}
+#col-cisterna{margin-top:0px;}
+#col-b2{margin-top:0px;}
+
+/* STATION CARD */
+.station-card{background:var(--bg-card);border:1px solid var(--border-dim);border-radius:12px;padding:14px 12px 16px;position:relative;z-index:3;width:100%;max-width:300px;}
+.station-card::before{content:'';position:absolute;top:0;left:20px;right:20px;height:1px;background:linear-gradient(90deg,transparent,var(--cyan),transparent);opacity:.25;border-radius:1px;}
+.st-id{font-family:'Roboto Mono',monospace;font-size:.58rem;color:var(--text-dim);letter-spacing:2px;margin-bottom:2px;}
+.st-name{font-family:'Orbitron',sans-serif;font-size:.8rem;font-weight:600;letter-spacing:1px;color:var(--text-primary);margin-bottom:12px;}
+
+/* TANK */
+.tank-wrap{width:100%;margin-bottom:10px;}
+.tank-header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px;}
+.tank-label{font-family:'Roboto Mono',monospace;font-size:.58rem;color:var(--text-secondary);text-transform:uppercase;letter-spacing:1px;}
+.tank-val{font-family:'Orbitron',sans-serif;font-size:.95rem;font-weight:700;}
+.tank-val.ok{color:var(--cyan);}
+.tank-val.alarm{color:var(--red);animation:pls .8s infinite alternate;}
+@keyframes pls{0%{opacity:.5}100%{opacity:1}}
+.tank-body{width:100%;height:100px;background:var(--bg-inner);border:2px solid var(--border-mid);border-radius:6px;position:relative;overflow:hidden;}
+.tank-fluid{position:absolute;bottom:0;left:0;right:0;background:linear-gradient(0deg,#003a80 0%,#0070c0 60%,#00b8e0 100%);box-shadow:0 0 12px rgba(0,229,255,.4);transition:height 1.2s ease;}
+.tank-fluid.alarm{background:linear-gradient(0deg,#5a0000,#b00020 60%,var(--red) 100%);box-shadow:0 0 12px rgba(255,23,68,.5);}
+.tank-fluid.warn{background:linear-gradient(0deg,#5a3000,#b06000 60%,var(--yellow) 100%);box-shadow:0 0 10px rgba(255,171,0,.4);}
+.tank-fluid::after{content:'';position:absolute;top:0;left:0;width:200%;height:5px;background:radial-gradient(circle at 50% 100%,transparent 3px,rgba(255,255,255,.15) 4px);background-size:10px 5px;animation:shimmer 2s linear infinite;}
+@keyframes shimmer{0%{transform:translateX(0)}100%{transform:translateX(-10px)}}
+.tank-waves{position:absolute;top:0;left:0;right:0;height:14px;overflow:hidden;pointer-events:none;}
+.tank-waves svg{width:200%;height:100%;animation:waveScroll 1.6s linear infinite;}
+@keyframes waveScroll{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
+.pipe-anchor{position:absolute;right:0;width:1px;height:1px;}
+.pipe-anchor-left{position:absolute;left:0;width:1px;height:1px;}
+
+/* PUMP CIRCLE */
+.pump-circle-wrap{display:flex;align-items:center;gap:10px;background:var(--bg-inner);border:1px solid var(--border-dim);border-radius:8px;padding:8px 10px;margin-bottom:8px;}
+.pump-circle{width:40px;height:40px;border-radius:50%;background:var(--bg-inner);border:2px solid var(--gray);display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.pump-circle.marcha{border-color:var(--green);box-shadow:0 0 10px rgba(0,230,118,.4);}
+.pump-circle.falla{border-color:var(--red);box-shadow:0 0 10px rgba(255,23,68,.4);}
+.pump-circle.detenida{border-color:var(--gray);}
+.pump-impeller{width:20px;height:20px;}
+.pump-impeller.spin{animation:spinImpeller 0.8s linear infinite;transform-origin:center;}
+@keyframes spinImpeller{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
+.pump-info{flex:1;}
+.pump-name-txt{font-size:.88rem;font-weight:700;line-height:1.1;}
+.pump-mode-txt{font-family:'Roboto Mono',monospace;font-size:.58rem;color:var(--text-secondary);}
+.pump-badge{font-family:'Orbitron',sans-serif;font-size:.58rem;padding:2px 6px;border-radius:3px;background:rgba(255,255,255,.04);white-space:nowrap;flex-shrink:0;}
+.pump-badge.marcha{color:var(--green);}
+.pump-badge.falla{color:var(--red);}
+.pump-badge.detenida{color:var(--gray);}
+
+/* STATUS SECTIONS */
+.status-section{background:var(--bg-inner);border:1px solid var(--border-dim);border-radius:8px;padding:7px 10px;margin-bottom:7px;}
+.ss-title{font-family:'Roboto Mono',monospace;font-size:.56rem;letter-spacing:2px;color:var(--text-dim);text-transform:uppercase;margin-bottom:5px;padding-bottom:4px;border-bottom:1px solid var(--border-dim);}
+.srow{display:flex;justify-content:space-between;align-items:center;padding:3px 0;}
+.srow-label{font-size:.78rem;color:var(--text-secondary);}
+.srow-value{font-family:'Roboto Mono',monospace;font-size:.78rem;color:var(--text-primary);text-align:right;}
+.srow-value.cyan{color:var(--cyan);font-weight:700;}
+.srow-value.green{color:var(--green);font-weight:700;}
+.srow-value.red{color:var(--red);font-weight:700;animation:pls .8s infinite alternate;}
+.srow-value.yellow{color:var(--yellow);font-weight:700;}
+.srow-value.gray{color:var(--gray);}
+.srow+.srow{border-top:1px solid rgba(26,39,56,.6);}
+.skel{display:inline-block;width:44px;height:9px;background:linear-gradient(90deg,var(--border-dim),var(--border-mid),var(--border-dim));background-size:200% 100%;animation:skel 1.2s infinite;border-radius:3px;vertical-align:middle;}
+@keyframes skel{0%{background-position:200%}100%{background-position:-200%}}
+
+/* PIPE */
+.pipe-bg{fill:none;stroke:var(--border-mid);stroke-width:10;stroke-linecap:round;}
+.pipe-flow{fill:none;stroke-width:5;stroke-linecap:round;}
+.pipe-flow.active{stroke:var(--cyan);stroke-dasharray:14 8;animation:flowAnim .5s linear infinite;filter:drop-shadow(0 0 5px rgba(0,229,255,.8));}
+.pipe-flow.inactive{stroke:var(--red);stroke-dasharray:4 16;opacity:.5;}
+@keyframes flowAnim{0%{stroke-dashoffset:0}100%{stroke-dashoffset:-22}}
+
+/* CISTERNA CENTRAL */
+.cist-tank-body{width:100%;height:140px;background:var(--bg-inner);border:2px solid var(--border-mid);border-radius:6px;position:relative;overflow:hidden;margin-bottom:10px;}
+.nivel-zones{position:absolute;bottom:0;left:0;right:0;display:flex;flex-direction:column-reverse;height:100%;}
+.zona-line{position:absolute;left:0;right:0;height:1px;background:rgba(255,255,255,.08);}
+
+/* LEGEND */
+.legend-bar{background:var(--bg-card);border:1px solid var(--border-dim);border-radius:10px;padding:9px 18px;display:flex;align-items:center;gap:20px;flex-wrap:wrap;}
+.legend-item{display:flex;align-items:center;gap:6px;font-size:.78rem;color:var(--text-secondary);}
+.leg-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+
+/* FOOTER */
+footer{text-align:center;padding:12px;font-family:'Roboto Mono',monospace;font-size:.65rem;color:var(--text-dim);letter-spacing:1px;border-top:1px solid var(--border-dim);margin-top:14px;}
+footer span{color:var(--cyan);}
+
+/* RESPONSIVE */
+@media(max-width:820px){
+  .cards-row{flex-direction:column;align-items:center;gap:14px;}
+  .st-col{width:100%;max-width:400px;}
+  .station-card{max-width:100%;}
+  #pipe-overlay{display:none;}
+  .hdr-time{display:none;}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hdr-brand">
+    <div class="hdr-icon">
+      <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20A10 10 0 0012 2zm0 3a3 3 0 110 6 3 3 0 010-6zm0 14.2a7.2 7.2 0 01-6-3.22c.03-1.99 4-3.08 6-3.08s5.97 1.09 6 3.08a7.2 7.2 0 01-6 3.22z"/></svg>
+    </div>
+    <div>
+      <div class="hdr-title">TEJAS 4</div>
+      <div class="hdr-subtitle">SISTEMA DE BOMBEO · SCADA</div>
+    </div>
+  </div>
+  <div class="hdr-right">
+    <div class="hdr-pill">
+      <div class="status-dot" id="status-dot"></div>
+      <span class="hdr-pill-label">SISTEMA</span>
+      <span class="hdr-pill-value" id="hdr-status">ONLINE</span>
+    </div>
+    <div class="hdr-time" id="hdr-clock">--:--:--</div>
+  </div>
+</header>
+
+<main>
+  <div class="scene-label">VISTA GENERAL DEL SISTEMA</div>
+  <div id="influx-error" class="influx-error">⚠ Sin conexión con InfluxDB — datos desactualizados</div>
+
+  <div class="scene-wrap">
+    <svg id="pipe-overlay" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="waterGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="var(--cyan)" stop-opacity=".6"/>
+          <stop offset="50%" stop-color="var(--cyan)" stop-opacity="1"/>
+          <stop offset="100%" stop-color="var(--cyan)" stop-opacity=".6"/>
+        </linearGradient>
+      </defs>
+      <!-- Caño B1 → Cisterna -->
+      <path id="pipe1-bg" class="pipe-bg" d=""/>
+      <path id="pipe1" class="pipe-flow inactive" d=""/>
+      <!-- Caño B2 → Cisterna -->
+      <path id="pipe2-bg" class="pipe-bg" d=""/>
+      <path id="pipe2" class="pipe-flow inactive" d=""/>
+    </svg>
+
+    <div class="cards-row">
+
+      <!-- ══ BOMBA 1 ══ -->
+      <div class="st-col" id="col-b1">
+        <div class="station-card" id="card-b1">
+          <div class="st-id">ESTACIÓN 01</div>
+          <div class="st-name">BOMBA 1</div>
+
+          <div class="pump-circle-wrap">
+            <div class="pump-circle detenida" id="pc-b1">
+              <svg class="pump-impeller" id="pi-b1" viewBox="0 0 20 20">
+                <circle cx="10" cy="10" r="3" fill="var(--gray)"/>
+                <path d="M10 2C13 5 15 5 10 10" fill="none" stroke="var(--gray)" stroke-width="2" stroke-linecap="round"/>
+                <path d="M10 18C7 15 5 15 10 10" fill="none" stroke="var(--gray)" stroke-width="2" stroke-linecap="round"/>
+                <path d="M2 10C5 7.5 5 5 10 10" fill="none" stroke="var(--gray)" stroke-width="2" stroke-linecap="round"/>
+                <path d="M18 10C15 12.5 15 15 10 10" fill="none" stroke="var(--gray)" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="pump-info">
+              <div class="pump-name-txt">BOMBA 1</div>
+              <div class="pump-mode-txt">ESTADO: <span id="b1-estado-txt">—</span></div>
+            </div>
+            <div class="pump-badge detenida" id="b1-badge">—</div>
+          </div>
+
+          <div class="status-section">
+            <div class="ss-title">SEÑALES</div>
+            <div class="srow">
+              <span class="srow-label">Marcha</span>
+              <span class="srow-value gray" id="b1-marcha">—</span>
+            </div>
+            <div class="srow">
+              <span class="srow-label">Falla</span>
+              <span class="srow-value gray" id="b1-falla">—</span>
+            </div>
+            <div class="srow">
+              <span class="srow-label">Detenida</span>
+              <span class="srow-value gray" id="b1-detenida">—</span>
+            </div>
+          </div>
+
+          <div class="status-section">
+            <div class="ss-title">COMUNICACIÓN</div>
+            <div class="srow">
+              <span class="srow-label">Último dato</span>
+              <span class="srow-value cyan" id="b1-last">—</span>
+            </div>
+          </div>
+
+          <!-- Anchor para caño lado derecho -->
+          <div style="position:relative;height:1px;" id="anchor-b1-wrap">
+            <div class="pipe-anchor" id="anchor-b1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CISTERNA ══ -->
+      <div class="st-col" id="col-cisterna">
+        <div class="station-card" id="card-cisterna">
+          <div class="st-id">ESTACIÓN 03</div>
+          <div class="st-name">CISTERNA</div>
+
+          <div class="tank-wrap">
+            <div class="tank-header">
+              <span class="tank-label">NIVEL</span>
+              <span class="tank-val ok" id="val-nivel">—</span>
+            </div>
+            <div class="cist-tank-body" id="tank-cis">
+              <div class="tank-fluid" id="fluid-cis" style="height:50%;">
+                <div class="tank-waves">
+                  <svg viewBox="0 0 200 14" preserveAspectRatio="none">
+                    <path d="M0 7 Q25 0 50 7 Q75 14 100 7 Q125 0 150 7 Q175 14 200 7 Q225 0 250 7 Q275 14 300 7" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="2"/>
+                  </svg>
+                </div>
+              </div>
+              <!-- Líneas de zona -->
+              <div class="zona-line" style="bottom:80%;opacity:.4;"></div>
+              <div class="zona-line" style="bottom:50%;opacity:.4;"></div>
+              <div class="zona-line" style="bottom:30%;opacity:.4;"></div>
+              <div class="zona-line" style="bottom:5%;opacity:.4;"></div>
+            </div>
+          </div>
+
+          <div class="status-section">
+            <div class="ss-title">ESTADO CISTERNA</div>
+            <div class="srow">
+              <span class="srow-label">Zona</span>
+              <span class="srow-value cyan" id="cist-zona">—</span>
+            </div>
+            <div class="srow">
+              <span class="srow-label">Nivel</span>
+              <span class="srow-value cyan" id="cist-nivel-pct">—</span>
+            </div>
+            <div class="srow">
+              <span class="srow-label">N1 Llena</span>
+              <span class="srow-value gray" id="cist-n1">—</span>
+            </div>
+            <div class="srow">
+              <span class="srow-label">N2 Normal</span>
+              <span class="srow-value gray" id="cist-n2">—</span>
+            </div>
+            <div class="srow">
+              <span class="srow-label">N3 Bajo</span>
+              <span class="srow-value gray" id="cist-n3">—</span>
+            </div>
+            <div class="srow">
+              <span class="srow-label">N4 Crítico</span>
+              <span class="srow-value gray" id="cist-n4">—</span>
+            </div>
+          </div>
+
+          <div class="status-section">
+            <div class="ss-title">COMUNICACIÓN</div>
+            <div class="srow">
+              <span class="srow-label">Último dato</span>
+              <span class="srow-value cyan" id="cist-last">—</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ BOMBA 2 ══ -->
+      <div class="st-col" id="col-b2">
+        <div class="station-card" id="card-b2">
+          <div class="st-id">ESTACIÓN 02</div>
+          <div class="st-name">BOMBA 2</div>
+
+          <div class="pump-circle-wrap">
+            <div class="pump-circle detenida" id="pc-b2">
+              <svg class="pump-impeller" id="pi-b2" viewBox="0 0 20 20">
+                <circle cx="10" cy="10" r="3" fill="var(--gray)"/>
+                <path d="M10 2C13 5 15 5 10 10" fill="none" stroke="var(--gray)" stroke-width="2" stroke-linecap="round"/>
+                <path d="M10 18C7 15 5 15 10 10" fill="none" stroke="var(--gray)" stroke-width="2" stroke-linecap="round"/>
+                <path d="M2 10C5 7.5 5 5 10 10" fill="none" stroke="var(--gray)" stroke-width="2" stroke-linecap="round"/>
+                <path d="M18 10C15 12.5 15 15 10 10" fill="none" stroke="var(--gray)" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="pump-info">
+              <div class="pump-name-txt">BOMBA 2</div>
+              <div class="pump-mode-txt">ESTADO: <span id="b2-estado-txt">—</span></div>
+            </div>
+            <div class="pump-badge detenida" id="b2-badge">—</div>
+          </div>
+
+          <div class="status-section">
+            <div class="ss-title">SEÑALES</div>
+            <div class="srow">
+              <span class="srow-label">Marcha</span>
+              <span class="srow-value gray" id="b2-marcha">—</span>
+            </div>
+            <div class="srow">
+              <span class="srow-label">Falla</span>
+              <span class="srow-value gray" id="b2-falla">—</span>
+            </div>
+            <div class="srow">
+              <span class="srow-label">Detenida</span>
+              <span class="srow-value gray" id="b2-detenida">—</span>
+            </div>
+          </div>
+
+          <div class="status-section">
+            <div class="ss-title">COMUNICACIÓN</div>
+            <div class="srow">
+              <span class="srow-label">Último dato</span>
+              <span class="srow-value cyan" id="b2-last">—</span>
+            </div>
+          </div>
+
+          <!-- Anchor para caño lado izquierdo -->
+          <div style="position:relative;height:1px;" id="anchor-b2-wrap">
+            <div class="pipe-anchor-left" id="anchor-b2"></div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /cards-row -->
+  </div><!-- /scene-wrap -->
+
+  <!-- LEYENDA -->
+  <div class="legend-bar">
+    <div class="legend-item"><div class="leg-dot" style="background:var(--green);box-shadow:0 0 5px var(--green)"></div>MARCHANDO</div>
+    <div class="legend-item"><div class="leg-dot" style="background:var(--red);box-shadow:0 0 5px var(--red)"></div>FALLA</div>
+    <div class="legend-item"><div class="leg-dot" style="background:var(--gray)"></div>DETENIDA</div>
+    <div class="legend-item">
+      <svg width="24" height="8"><line x1="0" y1="4" x2="24" y2="4" stroke="var(--cyan)" stroke-width="2" stroke-dasharray="4 4"/></svg>
+      CAÑO ACTIVO
+    </div>
+    <div class="legend-item">
+      <svg width="24" height="8"><line x1="0" y1="4" x2="24" y2="4" stroke="var(--red)" stroke-width="2" stroke-dasharray="3 6"/></svg>
+      CAÑO DETENIDO
+    </div>
+  </div>
+
+  <!-- GRÁFICO HISTÓRICO -->
+  <div style="margin-top:24px;">
+    <div class="scene-label" style="margin-bottom:12px;">HISTÓRICO · ÚLTIMAS 72 HORAS</div>
+    <div style="background:var(--bg-card);border:1px solid var(--border-dim);border-radius:10px;padding:16px;">
+      <canvas id="chart-historico" style="width:100%;height:260px;"></canvas>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  TEJAS 4 · SCADA · SISTEMA DE BOMBEO · <span id="footer-net">ONLINE</span>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+<script>
+/* ══════════════════════════════════════════════
+   CONFIGURACIÓN — completar con tus datos
+══════════════════════════════════════════════ */
+const INFLUX_URL    = 'https://us-east-1-1.aws.cloud2.influxdata.com';
+const INFLUX_TOKEN  = 'TU_TOKEN_INFLUX';
+const INFLUX_ORG    = 'Guardado';
+const INFLUX_BUCKET = 'tejas_cuatro';
+const POLL_MS       = 10000;
+/* ════════════════════════════════════════════ */
+
+// ── Reloj ──
+function tickClock(){
+  const n=new Date();
+  document.getElementById('hdr-clock').textContent=
+    n.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+tickClock(); setInterval(tickClock,1000);
+
+// ── Helpers ──
+function set(id,val){ const e=document.getElementById(id); if(e) e.textContent=val; }
+function cls(id,c){ const e=document.getElementById(id); if(e){ e.className=e.className.replace(/\b(cyan|green|red|yellow|gray)\b/g,''); e.classList.add(c); } }
+
+// ── Estado bombas ──
+function setPump(prefix, marcha, falla, detenida){
+  const pc  = document.getElementById('pc-'+prefix);
+  const pi  = document.getElementById('pi-'+prefix);
+  const bdg = document.getElementById(prefix+'-badge');
+  const txt = document.getElementById(prefix+'-estado-txt');
+
+  let estado, color, clsName;
+  if(falla){        estado='CON FALLA';   color='var(--red)';   clsName='falla'; }
+  else if(marcha){  estado='EN MARCHA';   color='var(--green)'; clsName='marcha'; }
+  else {            estado='DETENIDA';    color='var(--gray)';  clsName='detenida'; }
+
+  if(pc){ pc.className='pump-circle '+clsName; }
+  if(pi){
+    pi.querySelectorAll('circle').forEach(el=>el.setAttribute('fill',color));
+    pi.querySelectorAll('path').forEach(el=>{ el.setAttribute('stroke',color); el.setAttribute('fill','none'); });
+    if(marcha && !falla) pi.classList.add('spin'); else pi.classList.remove('spin');
+  }
+  if(bdg){ bdg.className='pump-badge '+clsName; bdg.textContent=estado; }
+  if(txt) txt.textContent=estado;
+
+  // señales
+  set(prefix+'-marcha',   marcha   ? '● ACTIVA':'○ INACTIVA');
+  cls(prefix+'-marcha',   marcha   ? 'green':'gray');
+  set(prefix+'-falla',    falla    ? '● ACTIVA':'○ INACTIVA');
+  cls(prefix+'-falla',    falla    ? 'red':'gray');
+  set(prefix+'-detenida', detenida ? '● ACTIVA':'○ INACTIVA');
+  cls(prefix+'-detenida', detenida ? 'yellow':'gray');
+
+  return marcha && !falla; // activa para el caño
+}
+
+// ── Cisterna ──
+function setCisterna(n1,n2,n3,n4,pct,zona){
+  const fluid = document.getElementById('fluid-cis');
+  const valEl = document.getElementById('val-nivel');
+
+  if(fluid) fluid.style.height = pct+'%';
+
+  const zonaMap = {
+    'N1_LLENA':'LLENA','N2_NORMAL':'NORMAL','N3_BAJO':'BAJO',
+    'N4_CRITICO':'CRÍTICO','VACIO':'VACÍO'
+  };
+  const zonaLabel = zonaMap[zona] || zona;
+
+  // color del fluido según zona
+  if(fluid){
+    fluid.classList.remove('alarm','warn');
+    if(zona==='N4_CRITICO'||zona==='VACIO') fluid.classList.add('alarm');
+    else if(zona==='N3_BAJO') fluid.classList.add('warn');
+  }
+
+  if(valEl){
+    valEl.textContent = pct+'%';
+    valEl.className='tank-val';
+    if(zona==='N4_CRITICO'||zona==='VACIO') valEl.classList.add('alarm');
+    else valEl.classList.add('ok');
+  }
+
+  set('cist-zona', zonaLabel);
+  cls('cist-zona', zona==='N1_LLENA'?'green':zona==='N2_NORMAL'?'cyan':zona==='N3_BAJO'?'yellow':'red');
+  set('cist-nivel-pct', pct+'%');
+
+  const fmtN = v => v ? '● ACTIVO':'○ INACTIVO';
+  set('cist-n1', fmtN(n1)); cls('cist-n1', n1?'green':'gray');
+  set('cist-n2', fmtN(n2)); cls('cist-n2', n2?'cyan':'gray');
+  set('cist-n3', fmtN(n3)); cls('cist-n3', n3?'yellow':'gray');
+  set('cist-n4', fmtN(n4)); cls('cist-n4', n4?'red':'gray');
+}
+
+// ── InfluxDB query ──
+async function fluxQuery(q){
+  const resp = await fetch(`${INFLUX_URL}/api/v2/query?org=${encodeURIComponent(INFLUX_ORG)}`,{
+    method:'POST',
+    headers:{'Authorization':`Token ${INFLUX_TOKEN}`,'Content-Type':'application/vnd.flux','Accept':'application/csv'},
+    body:q
+  });
+  if(!resp.ok) throw new Error('HTTP '+resp.status);
+  const text = await resp.text();
+  const lines = text.trim().split('\n').filter(l=>l&&!l.startsWith('#')&&!l.startsWith(',result'));
+  if(!lines.length) return null;
+  const last = lines[lines.length-1].split(',');
+  return last[last.length-1].trim();
+}
+
+function fluxLast(measurement, field, tag='', tagVal=''){
+  let q = `from(bucket:"${INFLUX_BUCKET}")|> range(start:-5m)|> filter(fn:(r)=>r._measurement=="${measurement}" and r._field=="${field}")`;
+  if(tag) q += `|> filter(fn:(r)=>r.${tag}=="${tagVal}")`;
+  q += `|> last()|> keep(columns:["_value"])`;
+  return fluxQuery(q);
+}
+
+function fmtTime(isoStr){
+  if(!isoStr) return '—';
+  try{
+    const d=new Date(isoStr);
+    return d.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  }catch{return '—';}
+}
+
+// ── Fetch ──
+let _pipe1Active=false, _pipe2Active=false;
+
+async function fetchInflux(){
+  try{
+    const [
+      b1_marcha, b1_falla, b1_detenida,
+      b2_marcha, b2_falla, b2_detenida,
+      cist_n1, cist_n2, cist_n3, cist_n4,
+      cist_pct, cist_zona
+    ] = await Promise.all([
+      fluxLast('bombas','marcha','bomba','bomba1'),
+      fluxLast('bombas','falla','bomba','bomba1'),
+      fluxLast('bombas','detenida','bomba','bomba1'),
+      fluxLast('bombas','marcha','bomba','bomba2'),
+      fluxLast('bombas','falla','bomba','bomba2'),
+      fluxLast('bombas','detenida','bomba','bomba2'),
+      fluxLast('nivel_cisterna','n1'),
+      fluxLast('nivel_cisterna','n2'),
+      fluxLast('nivel_cisterna','n3'),
+      fluxLast('nivel_cisterna','n4'),
+      fluxLast('nivel_cisterna','nivel_pct'),
+      fluxLast('nivel_cisterna','zona'),
+    ]);
+
+    document.getElementById('influx-error').style.display='none';
+    document.getElementById('status-dot').style.background='var(--green)';
+    document.getElementById('footer-net').textContent='ONLINE';
+
+    const t = new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+    const b1m = b1_marcha==='1'||b1_marcha===1;
+    const b1f = b1_falla==='1'||b1_falla===1;
+    const b1d = b1_detenida==='1'||b1_detenida===1;
+    const b2m = b2_marcha==='1'||b2_marcha===1;
+    const b2f = b2_falla==='1'||b2_falla===1;
+    const b2d = b2_detenida==='1'||b2_detenida===1;
+
+    _pipe1Active = setPump('b1', b1m, b1f, b1d);
+    _pipe2Active = setPump('b2', b2m, b2f, b2d);
+
+    set('b1-last', t);
+    set('b2-last', t);
+    set('cist-last', t);
+
+    const pct  = cist_pct  ? Math.round(parseFloat(cist_pct)) : 0;
+    const zona = cist_zona || 'VACIO';
+    const n1   = cist_n1==='1'||cist_n1===1;
+    const n2   = cist_n2==='1'||cist_n2===1;
+    const n3   = cist_n3==='1'||cist_n3===1;
+    const n4   = cist_n4==='1'||cist_n4===1;
+    setCisterna(n1,n2,n3,n4,pct,zona);
+
+    drawPipes();
+
+  }catch(e){
+    document.getElementById('influx-error').style.display='block';
+    document.getElementById('status-dot').style.background='var(--red)';
+    document.getElementById('footer-net').textContent='ERROR';
+    console.error('InfluxDB error:',e);
+  }
+}
+
+// ── Caños SVG ──
+function drawPipes(){
+  const overlay = document.getElementById('pipe-overlay');
+  const sRect   = overlay.parentElement.getBoundingClientRect();
+
+  const cardB1  = document.getElementById('card-b1');
+  const cardB2  = document.getElementById('card-b2');
+  const cardCis = document.getElementById('card-cisterna');
+  if(!cardB1||!cardB2||!cardCis) return;
+
+  const r1 = cardB1.getBoundingClientRect();
+  const r2 = cardB2.getBoundingClientRect();
+  const rC = cardCis.getBoundingClientRect();
+
+  const toL = r => ({
+    left:   r.left  - sRect.left,
+    right:  r.right - sRect.left,
+    top:    r.top   - sRect.top,
+    bottom: r.bottom- sRect.top,
+    midX:   (r.left+r.right)/2  - sRect.left,
+    midY:   (r.top +r.bottom)/2 - sRect.top,
+  });
+
+  const B1 = toL(r1), B2 = toL(r2), CI = toL(rC);
+
+  overlay.setAttribute('width',  sRect.width);
+  overlay.setAttribute('height', Math.max(sRect.height,100));
+
+  const fluid = document.getElementById('fluid-cis');
+  const tankH = document.getElementById('tank-cis')?.getBoundingClientRect().height||100;
+  const pct   = fluid ? (parseFloat(fluid.style.height)||50)/100 : 0.5;
+  const cisY  = CI.top + (rC.top - sRect.top) + 60 + tankH*(1-pct); // approx water surface
+
+  const GAP = 24;
+  const r   = 10;
+
+  // Caño B1 (derecha de card-b1) → cisterna (izquierda)
+  const p1x0 = B1.right;
+  const p1y0 = B1.midY;
+  const p1x1 = CI.left;
+  const p1yH = Math.min(p1y0, CI.top) - GAP;
+
+  const d1 = `M ${p1x0} ${p1y0} H ${p1x1 - r} Q ${p1x1} ${p1y0} ${p1x1} ${p1y0 - r} V ${p1yH}`;
+
+  // Caño B2 (izquierda de card-b2) → cisterna (derecha)
+  const p2x0 = B2.left;
+  const p2y0 = B2.midY;
+  const p2x1 = CI.right;
+  const p2yH = Math.min(p2y0, CI.top) - GAP;
+
+  const d2 = `M ${p2x0} ${p2y0} H ${p2x1 + r} Q ${p2x1} ${p2y0} ${p2x1} ${p2y0 - r} V ${p2yH}`;
+
+  ['pipe1-bg','pipe1'].forEach(id=>{document.getElementById(id)?.setAttribute('d',d1);});
+  ['pipe2-bg','pipe2'].forEach(id=>{document.getElementById(id)?.setAttribute('d',d2);});
+
+  // Activar/desactivar
+  const p1 = document.getElementById('pipe1');
+  const p2 = document.getElementById('pipe2');
+  if(p1){ p1.className='pipe-flow '+(_pipe1Active?'active':'inactive'); }
+  if(p2){ p2.className='pipe-flow '+(_pipe2Active?'active':'inactive'); }
+}
+
+window.addEventListener('resize', drawPipes);
+window.addEventListener('load', ()=>{ drawPipes(); setTimeout(drawPipes,300); setTimeout(drawPipes,800); });
+setTimeout(drawPipes,100);
+
+// ── Gráfico histórico ──
+let _chart=null;
+
+async function fluxRange(measurement,field,tag,tagVal){
+  let q=`from(bucket:"${INFLUX_BUCKET}")|> range(start:-72h)|> filter(fn:(r)=>r._measurement=="${measurement}" and r._field=="${field}")`;
+  if(tag) q+=`|> filter(fn:(r)=>r.${tag}=="${tagVal}")`;
+  q+=`|> aggregateWindow(every:15m,fn:mean,createEmpty:true)|> sort(columns:["_time"])|> keep(columns:["_time","_value"])`;
+
+  const resp=await fetch(`${INFLUX_URL}/api/v2/query?org=${encodeURIComponent(INFLUX_ORG)}`,{
+    method:'POST',
+    headers:{'Authorization':`Token ${INFLUX_TOKEN}`,'Content-Type':'application/vnd.flux','Accept':'application/csv'},
+    body:q
+  });
+  if(!resp.ok) return [];
+  const text=await resp.text();
+  const all=text.trim().split(/\r?\n/);
+  const data=all.filter(l=>l&&!l.startsWith('#'));
+  if(data.length<2) return [];
+  const hdrs=data[0].split(',');
+  const iT=hdrs.indexOf('_time'), iV=hdrs.indexOf('_value');
+  if(iT<0||iV<0) return [];
+  return data.slice(1).map(r=>{
+    const cols=r.split(',');
+    const t=cols[iT]; const v=cols[iV];
+    if(!t) return null;
+    if(v===undefined||v==='') return {x:new Date(t),y:null};
+    const y=parseFloat(v);
+    return {x:new Date(t),y:isNaN(y)?null:y};
+  }).filter(Boolean).sort((a,b)=>a.x-b.x);
+}
+
+async function renderChart(){
+  const [dNivel,dB1,dB2]=await Promise.all([
+    fluxRange('nivel_cisterna','nivel_pct'),
+    fluxRange('bombas','marcha','bomba','bomba1'),
+    fluxRange('bombas','marcha','bomba','bomba2'),
+  ]);
+  const ctx=document.getElementById('chart-historico').getContext('2d');
+  const cfg={
+    type:'line',
+    data:{datasets:[
+      {label:'Nivel Cisterna (%)',data:dNivel,borderColor:'#00e5ff',backgroundColor:'rgba(0,229,255,.08)',borderWidth:1.5,pointRadius:0,tension:0.3,yAxisID:'yN',spanGaps:false},
+      {label:'B1 Marcha',        data:dB1,   borderColor:'#00e676',backgroundColor:'rgba(0,230,118,.08)',borderWidth:1.5,pointRadius:0,tension:0,  yAxisID:'yB',spanGaps:false},
+      {label:'B2 Marcha',        data:dB2,   borderColor:'#ffab00',backgroundColor:'rgba(255,171,0,.06)', borderWidth:1.5,pointRadius:0,tension:0,  yAxisID:'yB',spanGaps:false},
+    ]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{
+        legend:{labels:{color:'#78909c',font:{size:10},boxWidth:12}},
+        tooltip:{backgroundColor:'#0e1820',borderColor:'#243548',borderWidth:1,
+          titleColor:'#eceff1',bodyColor:'#78909c',
+          callbacks:{title:items=>{const d=new Date(items[0].parsed.x);return d.toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});}}}
+      },
+      scales:{
+        x:{type:'time',time:{unit:'hour',displayFormats:{hour:'dd/MM HH:mm'}},
+           ticks:{color:'#546e7a',font:{size:9},maxRotation:0},
+           grid:{color:'rgba(36,53,72,.5)'}},
+        yN:{position:'left',title:{display:true,text:'Nivel (%)',color:'#00e5ff',font:{size:9}},
+            ticks:{color:'#546e7a',font:{size:9}},grid:{color:'rgba(36,53,72,.5)'},min:0,max:100},
+        yB:{position:'right',title:{display:true,text:'Marcha (0/1)',color:'#00e676',font:{size:9}},
+            ticks:{color:'#546e7a',font:{size:9}},grid:{display:false},min:0,max:1}
+      }
+    }
+  };
+  if(_chart){ _chart.data.datasets.forEach((ds,i)=>{ds.data=[dNivel,dB1,dB2][i];}); _chart.update('none'); }
+  else{ _chart=new Chart(ctx,cfg); }
+}
+
+renderChart();
+setInterval(renderChart,5*60*1000);
+
+// ── Poll ──
+fetchInflux();
+setInterval(fetchInflux, POLL_MS);
+</script>
+</body>
+</html>
