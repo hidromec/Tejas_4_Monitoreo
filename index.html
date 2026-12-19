@@ -38,7 +38,9 @@ main{flex:1;display:flex;flex-direction:column;padding:20px 16px 10px;}
 
 /* SCENE */
 .scene-wrap{display:flex;flex-direction:column;position:relative;margin-bottom:16px;width:100%;}
-#pipe-overlay{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:1;overflow:visible;}
+/* El overlay va por ENCIMA de las tarjetas para que el caño se vea entrar
+   en la cisterna hasta la pared del tanque (no queda tapado por la tarjeta). */
+#pipe-overlay{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:5;overflow:visible;}
 .cards-row{display:flex;flex-direction:row;align-items:flex-start;gap:0;width:100%;position:relative;z-index:2;}
 .st-col{display:flex;flex-direction:column;align-items:center;flex:1;min-width:0;}
 #col-b1{margin-top:0px;}
@@ -100,13 +102,21 @@ main{flex:1;display:flex;flex-direction:column;padding:20px 16px 10px;}
 .srow-value.yellow{color:var(--yellow);font-weight:700;}
 .srow-value.gray{color:var(--gray);}
 .srow+.srow{border-top:1px solid rgba(26,39,56,.6);}
+.srow.nivel-activo{background:rgba(255,255,255,.03);border-radius:4px;margin:0 -6px;padding-left:6px;padding-right:6px;}
+.srow-value.brilla{animation:brilloNivel 1.4s ease-in-out infinite;}
+@keyframes brilloNivel{
+  0%,100%{opacity:.75;filter:drop-shadow(0 0 0 currentColor);}
+  50%{opacity:1;filter:drop-shadow(0 0 6px currentColor);}
+}
 .skel{display:inline-block;width:44px;height:9px;background:linear-gradient(90deg,var(--border-dim),var(--border-mid),var(--border-dim));background-size:200% 100%;animation:skel 1.2s infinite;border-radius:3px;vertical-align:middle;}
 @keyframes skel{0%{background-position:200%}100%{background-position:-200%}}
 
-/* PIPE */
-.pipe-bg{fill:none;stroke:var(--border-mid);stroke-width:10;stroke-linecap:round;}
+/* PIPE — caños rectos. Sin degradado ni filtros SVG: en un trazo perfectamente
+   horizontal el "bounding box" tiene alto 0 y ambos dejan de dibujarse. */
+.pipe-bg{fill:none;stroke:var(--border-mid);stroke-width:10;stroke-linecap:round;transition:stroke .3s ease;}
+.pipe-bg.active{stroke:rgba(0,229,255,.22);}
 .pipe-flow{fill:none;stroke-width:5;stroke-linecap:round;}
-.pipe-flow.active{stroke:url(#waterGrad);stroke-dasharray:14 8;animation:flowAnim .5s linear infinite;filter:drop-shadow(0 0 5px rgba(0,229,255,.8));}
+.pipe-flow.active{stroke:var(--cyan);stroke-dasharray:14 8;animation:flowAnim .5s linear infinite;}
 .pipe-flow.inactive{stroke:var(--red);stroke-dasharray:4 16;opacity:.5;}
 @keyframes flowAnim{0%{stroke-dashoffset:0}100%{stroke-dashoffset:-22}}
 
@@ -167,13 +177,6 @@ footer span{color:var(--cyan);}
 
   <div class="scene-wrap">
     <svg id="pipe-overlay" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <linearGradient id="waterGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="var(--cyan)" stop-opacity=".6"/>
-          <stop offset="50%" stop-color="var(--cyan)" stop-opacity="1"/>
-          <stop offset="100%" stop-color="var(--cyan)" stop-opacity=".6"/>
-        </linearGradient>
-      </defs>
       <!-- Caño B1 → Cisterna -->
       <path id="pipe1-bg" class="pipe-bg" d=""/>
       <path id="pipe1" class="pipe-flow inactive" d=""/>
@@ -229,7 +232,6 @@ footer span{color:var(--cyan);}
             </div>
           </div>
 
-          <!-- Anchor para caño lado derecho -->
           <div style="position:relative;height:1px;" id="anchor-b1-wrap">
             <div class="pipe-anchor" id="anchor-b1"></div>
           </div>
@@ -380,7 +382,6 @@ footer span{color:var(--cyan);}
             </div>
           </div>
 
-          <!-- Anchor para caño lado izquierdo -->
           <div style="position:relative;height:1px;" id="anchor-b2-wrap">
             <div class="pipe-anchor-left" id="anchor-b2"></div>
           </div>
@@ -443,6 +444,8 @@ tickClock(); setInterval(tickClock,1000);
 // ── Helpers ──
 function set(id,val){ const e=document.getElementById(id); if(e) e.textContent=val; }
 function cls(id,c){ const e=document.getElementById(id); if(e){ e.className=e.className.replace(/\b(cyan|green|red|yellow|gray)\b/g,''); e.classList.add(c); } }
+const isOn = v => v!==null && v!==undefined && v!=='' && parseFloat(v)===1;
+const pick = (a,b) => (a!==null && a!==undefined && a!=='') ? a : b;
 
 // ── Estado bombas (reusado también para la bomba de cloro) ──
 function setPump(prefix, marcha, falla, detenida){
@@ -481,7 +484,6 @@ function setCisterna(pct,zona){
   };
   const zonaLabel = zonaMap[zona] || zona;
 
-  // color del fluido según zona
   if(fluid){
     fluid.classList.remove('alarm','warn');
     if(zona==='N4_CRITICO'||zona==='VACIO'||zona==='N0_CRITICO_SUP') fluid.classList.add('alarm');
@@ -500,21 +502,42 @@ function setCisterna(pct,zona){
   set('cist-nivel-pct', pct+'%');
 }
 
-// Muestra cada umbral de zona con su porcentaje configurado y si el nivel
-// actual lo tiene activado (pct cruzó ese umbral).
-function setUmbrales(pct, umbrales){
+// Muestra siempre los 5 umbrales configurados. Solo UNO queda encendido
+// ("● ACTIVO"): el de la zona en la que está la cisterna ahora. Los demás
+// quedan apagados ("○ INACTIVO"), aunque el nivel ya los haya pasado.
+const ZONA_A_FILA = {
+  'N0_CRITICO_SUP': 'cist-n0',
+  'N1_LLENA':       'cist-n1',
+  'N2_NORMAL':      'cist-n2',
+  'N3_BAJO':        'cist-n3',
+  'N4_CRITICO':     'cist-n4',
+  'VACIO':          'cist-n4',
+};
+
+function setUmbrales(zona, umbrales){
   const filas = [
-    {id:'cist-n0', val:umbrales.n0, activo:v=>pct>=v, color:'red'},
-    {id:'cist-n1', val:umbrales.n1, activo:v=>pct>=v, color:'green'},
-    {id:'cist-n2', val:umbrales.n2, activo:v=>pct>=v, color:'cyan'},
-    {id:'cist-n3', val:umbrales.n3, activo:v=>pct>=v, color:'yellow'},
-    {id:'cist-n4', val:umbrales.n4, activo:v=>pct>=v, color:'red'},
+    {id:'cist-n0', val:umbrales.n0, color:'red'},
+    {id:'cist-n1', val:umbrales.n1, color:'green'},
+    {id:'cist-n2', val:umbrales.n2, color:'cyan'},
+    {id:'cist-n3', val:umbrales.n3, color:'yellow'},
+    {id:'cist-n4', val:umbrales.n4, color:'red'},
   ];
+  const filaActiva = ZONA_A_FILA[zona];
+
   filas.forEach(f=>{
-    if(f.val===null||f.val===undefined||isNaN(f.val)){ set(f.id,'—'); cls(f.id,'gray'); return; }
-    const activo = f.activo(f.val);
-    set(f.id, `${f.val}% ${activo?'● ACTIVO':'○ INACTIVO'}`);
-    cls(f.id, activo?f.color:'gray');
+    const valEl = document.getElementById(f.id);
+    const rowEl = valEl ? valEl.closest('.srow') : null;
+    if(f.val===null||f.val===undefined||isNaN(f.val)){
+      set(f.id,'—'); cls(f.id,'gray');
+      if(valEl) valEl.classList.remove('brilla');
+      if(rowEl) rowEl.classList.remove('nivel-activo');
+      return;
+    }
+    const esActiva = f.id === filaActiva;
+    set(f.id, `${f.val}% ${esActiva ? '● ACTIVO' : '○ INACTIVO'}`);
+    cls(f.id, esActiva ? f.color : 'gray');
+    if(valEl) valEl.classList.toggle('brilla', esActiva);
+    if(rowEl) rowEl.classList.toggle('nivel-activo', esActiva);
   });
 }
 
@@ -564,14 +587,6 @@ function fmtTemp(v){
   return isNaN(n) ? '—' : n.toFixed(1)+'°C';
 }
 
-function fmtTime(isoStr){
-  if(!isoStr) return '—';
-  try{
-    const d=new Date(isoStr);
-    return d.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  }catch{return '—';}
-}
-
 // ── Fetch ──
 let _pipe1Active=false, _pipe2Active=false;
 
@@ -584,7 +599,8 @@ async function fetchInflux(){
       umb_n0, umb_n1, umb_n2, umb_n3, umb_n4,
       b1_temp, b2_temp, cist_temp,
       b1_horas_raw, b2_horas_raw, cloro_horas_raw,
-      cloro_on_raw
+      cloro_on_raw,
+      b1_marcha_c, b2_marcha_c, b1_falla_c, b2_falla_c
     ] = await Promise.all([
       fluxLast('bombas','marcha','bomba','bomba1'),
       fluxLast('bombas','falla','bomba','bomba1'),
@@ -606,6 +622,11 @@ async function fetchInflux(){
       fluxHoras('bombas','marcha','bomba','bomba2'),
       fluxHoras('bombas','cloro_on'),
       fluxLast('bombas','cloro_on'),
+      // Respaldo: lo que la cisterna ve de cada bomba (campos b1_marcha, b2_marcha...)
+      fluxLast('bombas','b1_marcha'),
+      fluxLast('bombas','b2_marcha'),
+      fluxLast('bombas','b1_falla'),
+      fluxLast('bombas','b2_falla'),
     ]);
 
     document.getElementById('influx-error').style.display='none';
@@ -614,20 +635,18 @@ async function fetchInflux(){
 
     const t = new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
 
-    const b1m = b1_marcha==='1'||b1_marcha===1;
-    const b1f = b1_falla==='1'||b1_falla===1;
-    const b1d = b1_detenida==='1'||b1_detenida===1;
-    const b2m = b2_marcha==='1'||b2_marcha===1;
-    const b2f = b2_falla==='1'||b2_falla===1;
-    const b2d = b2_detenida==='1'||b2_detenida===1;
+    const b1m = isOn(pick(b1_marcha, b1_marcha_c));
+    const b1f = isOn(pick(b1_falla,  b1_falla_c));
+    const b1d = isOn(b1_detenida);
+    const b2m = isOn(pick(b2_marcha, b2_marcha_c));
+    const b2f = isOn(pick(b2_falla,  b2_falla_c));
+    const b2d = isOn(b2_detenida);
 
+    // Cada caño se anima SOLO si su bomba está girando (en marcha y sin falla).
     _pipe1Active = setPump('b1', b1m, b1f, b1d);
     _pipe2Active = setPump('b2', b2m, b2f, b2d);
 
-    // La bomba de cloro es una bomba más: mismo circuito visual que b1/b2.
-    // Solo tenemos "cloro_on" (encendida/apagada), no un contacto de falla
-    // separado, así que se muestra como marcha/detenida.
-    const cloroOn = cloro_on_raw==='1'||cloro_on_raw===1;
+    const cloroOn = isOn(cloro_on_raw);
     setPump('cloro', cloroOn, false, !cloroOn);
 
     set('b1-last', t);
@@ -645,7 +664,7 @@ async function fetchInflux(){
     const pct  = cist_pct  ? Math.round(parseFloat(cist_pct)) : 0;
     const zona = cist_zona || 'VACIO';
     setCisterna(pct,zona);
-    setUmbrales(pct, {
+    setUmbrales(zona, {
       n0: umb_n0!==null ? parseFloat(umb_n0) : null,
       n1: umb_n1!==null ? parseFloat(umb_n1) : null,
       n2: umb_n2!==null ? parseFloat(umb_n2) : null,
@@ -664,32 +683,14 @@ async function fetchInflux(){
 }
 
 // ── Caños SVG ──
-// Construye un recorrido en "S" con esquinas redondeadas: sale horizontal,
-// dobla una vez para ganar/perder altura, y vuelve a entrar horizontal.
-// Si el desnivel real entre el centro de la bomba y el punto de entrada es
-// muy chico (como pasaba con Bomba 2, por la asimetría del layout), se
-// fuerza un desnivel mínimo para que la curva se vea igual en los dos
-// caños en vez de caer al trazo recto de respaldo.
-function elbowPath(x0, y0, x1, y1, xTurn, r){
-  let dy = y1 - y0;
-  const MIN_DY = 16;
-  if(Math.abs(dy) < MIN_DY){
-    dy = dy >= 0 ? MIN_DY : -MIN_DY;
-    y1 = y0 + dy;
-  }
-  // Radio limitado por la mitad del tramo vertical Y por el tramo horizontal
-  // disponible a cada lado de xTurn — sin este segundo límite, el lado con
-  // menos distancia horizontal (por ejemplo por asimetría del layout)
-  // "aplastaba" la curva y el caño de ese lado salía sin redondear.
-  const dxLeft  = Math.abs(xTurn - x0);
-  const dxRight = Math.abs(x1 - xTurn);
-  const halfY   = Math.abs(dy) / 2;
-  const rr = Math.max(2, Math.min(r, halfY - 1, dxLeft - 2, dxRight - 2));
-  const sgn = dy > 0 ? 1 : -1;
-  return `M ${x0} ${y0} `+
-         `H ${xTurn - rr} Q ${xTurn} ${y0} ${xTurn} ${y0 + sgn*rr} `+
-         `V ${y1 - sgn*rr} Q ${xTurn} ${y1} ${xTurn + rr} ${y1} `+
-         `H ${x1}`;
+// Los dos caños son rectos y simétricos: salen del borde de su bomba y entran
+// a la misma altura en la pared de la cisterna (B1 por la izquierda, B2 por la
+// derecha). El trazo va siempre del lado de la bomba hacia la cisterna, así la
+// animación fluye hacia el tanque en los dos.
+function setClass(el, base, extra){
+  // OJO: en elementos SVG "el.className = ..." no hace nada (es de solo lectura);
+  // hay que usar setAttribute('class', ...).
+  if(el) el.setAttribute('class', base + (extra ? ' '+extra : ''));
 }
 
 function drawPipes(){
@@ -705,51 +706,43 @@ function drawPipes(){
   const r2 = cardB2.getBoundingClientRect();
   const rT = tankCis.getBoundingClientRect();
 
-  const toL = r => ({
-    left:   r.left  - sRect.left,
-    right:  r.right - sRect.left,
-    top:    r.top   - sRect.top,
-    bottom: r.bottom- sRect.top,
-    midY:   (r.top +r.bottom)/2 - sRect.top,
-  });
-
-  const B1 = toL(r1), B2 = toL(r2), TK = toL(rT);
+  const B1 = { right: r1.right - sRect.left };
+  const B2 = { left:  r2.left  - sRect.left };
+  const TK = {
+    left:   rT.left   - sRect.left,
+    right:  rT.right  - sRect.left,
+    top:    rT.top    - sRect.top,
+    bottom: rT.bottom - sRect.top,
+  };
 
   overlay.setAttribute('width',  sRect.width);
   overlay.setAttribute('height', Math.max(sRect.height,100));
 
-  // Altura de entrada: un poco por debajo del borde superior del tanque,
-  // "no tan arriba" pedido — entra en la pared lateral, no por el techo.
-  const ENTRY_OFFSET = Math.min(26, TK.bottom - TK.top - 10);
-  const entryY = TK.top + ENTRY_OFFSET;
-  const r = 10;
+  // Misma altura de entrada para los dos caños: un poco por debajo del borde
+  // superior del tanque, entrando por la pared lateral.
+  const entryY = TK.top + Math.min(26, TK.bottom - TK.top - 10);
 
-  // Caño B1 (derecha de card-b1) → pared izquierda de la cisterna
-  const p1x0 = B1.right, p1y0 = B1.midY;
-  const p1x1 = TK.left + 9; // entra un poco dentro de la pared, para que se vea que ingresa
-  const xTurn1 = (p1x0 + TK.left) / 2;
-  const d1 = elbowPath(p1x0, p1y0, p1x1, entryY, xTurn1, r);
+  // B1 → pared izquierda de la cisterna;  B2 → pared derecha.
+  // El extremo queda 9px adentro de la pared para que se vea que ingresa.
+  const d1 = `M ${B1.right} ${entryY} H ${TK.left + 9}`;
+  const d2 = `M ${B2.left} ${entryY} H ${TK.right - 9}`;
 
-  // Caño B2 (izquierda de card-b2) → pared derecha de la cisterna
-  const p2x0 = B2.left, p2y0 = B2.midY;
-  const p2x1 = TK.right - 9;
-  const xTurn2 = (p2x0 + TK.right) / 2;
-  const d2 = elbowPath(p2x0, p2y0, p2x1, entryY, xTurn2, r);
-
-  ['pipe1-bg','pipe1'].forEach(id=>{document.getElementById(id)?.setAttribute('d',d1);});
-  ['pipe2-bg','pipe2'].forEach(id=>{document.getElementById(id)?.setAttribute('d',d2);});
+  document.getElementById('pipe1-bg')?.setAttribute('d', d1);
+  document.getElementById('pipe1')?.setAttribute('d', d1);
+  document.getElementById('pipe2-bg')?.setAttribute('d', d2);
+  document.getElementById('pipe2')?.setAttribute('d', d2);
 
   // Punto de entrada (donde el agua "cae" dentro de la cisterna)
   const e1 = document.getElementById('entry1');
   const e2 = document.getElementById('entry2');
-  if(e1){ e1.setAttribute('cx', TK.left); e1.setAttribute('cy', entryY); }
+  if(e1){ e1.setAttribute('cx', TK.left);  e1.setAttribute('cy', entryY); }
   if(e2){ e2.setAttribute('cx', TK.right); e2.setAttribute('cy', entryY); }
 
-  // Activar/desactivar caños y puntos de entrada
-  const p1 = document.getElementById('pipe1');
-  const p2 = document.getElementById('pipe2');
-  if(p1){ p1.className='pipe-flow '+(_pipe1Active?'active':'inactive'); }
-  if(p2){ p2.className='pipe-flow '+(_pipe2Active?'active':'inactive'); }
+  // Animación según si la bomba de ese caño está girando
+  setClass(document.getElementById('pipe1'),    'pipe-flow', _pipe1Active ? 'active' : 'inactive');
+  setClass(document.getElementById('pipe2'),    'pipe-flow', _pipe2Active ? 'active' : 'inactive');
+  setClass(document.getElementById('pipe1-bg'), 'pipe-bg',   _pipe1Active ? 'active' : '');
+  setClass(document.getElementById('pipe2-bg'), 'pipe-bg',   _pipe2Active ? 'active' : '');
   if(e1){ e1.classList.toggle('active', _pipe1Active); }
   if(e2){ e2.classList.toggle('active', _pipe2Active); }
 }
