@@ -222,10 +222,18 @@ footer span{color:var(--cyan);}
               <span class="srow-label">Horas func.</span>
               <span class="srow-value cyan" id="b1-horas">—</span>
             </div>
+            <div class="srow">
+              <span class="srow-label">Protección</span>
+              <span class="srow-value gray" id="b1-proteccion">—</span>
+            </div>
           </div>
 
           <div class="status-section">
             <div class="ss-title">COMUNICACIÓN</div>
+            <div class="srow">
+              <span class="srow-label">Estado</span>
+              <span class="srow-value green" id="b1-comunica">—</span>
+            </div>
             <div class="srow">
               <span class="srow-label">Último dato</span>
               <span class="srow-value cyan" id="b1-last">—</span>
@@ -372,10 +380,18 @@ footer span{color:var(--cyan);}
               <span class="srow-label">Horas func.</span>
               <span class="srow-value cyan" id="b2-horas">—</span>
             </div>
+            <div class="srow">
+              <span class="srow-label">Protección</span>
+              <span class="srow-value gray" id="b2-proteccion">—</span>
+            </div>
           </div>
 
           <div class="status-section">
             <div class="ss-title">COMUNICACIÓN</div>
+            <div class="srow">
+              <span class="srow-label">Estado</span>
+              <span class="srow-value green" id="b2-comunica">—</span>
+            </div>
             <div class="srow">
               <span class="srow-label">Último dato</span>
               <span class="srow-value cyan" id="b2-last">—</span>
@@ -469,6 +485,29 @@ function setPump(prefix, marcha, falla, detenida){
   if(txt){ txt.textContent=estado; txt.style.color=color; txt.style.fontWeight='700'; }
 
   return marcha && !falla; // activa para el caño
+}
+
+// Protección de 300s tras un corte de comunicación: mientras espera_s>0 la
+// bomba está habilitada para comunicar pero todavía no puede volver a
+// arrancar (ver PAUSA_ESTABILIZACION en esclavo_bomba.py).
+function setProteccion(prefix, esperaS){
+  const n = esperaS===null||esperaS===undefined ? null : parseInt(esperaS,10);
+  if(n && n>0){
+    const m = Math.floor(n/60), s = n%60;
+    set(prefix+'-proteccion', `⏳ ${m}m ${s}s restantes`);
+    cls(prefix+'-proteccion', 'yellow');
+  } else {
+    set(prefix+'-proteccion', 'Sin restricción');
+    cls(prefix+'-proteccion', 'gray');
+  }
+}
+
+// Comunicación: "comunica" lo escribe la cisterna (1 = recibe datos de esa
+// bomba hace menos de 30s, según su propio watchdog).
+function setComunicacion(prefix, comunica){
+  const ok = comunica===1 || comunica==='1';
+  set(prefix+'-comunica', ok ? '● CONECTADA' : '○ SIN COMUNICACIÓN');
+  cls(prefix+'-comunica', ok ? 'green' : 'red');
 }
 
 // ── Cisterna ──
@@ -618,7 +657,8 @@ async function fetchInflux(){
       b1_temp, b2_temp, cist_temp,
       b1_horas_raw, b2_horas_raw, cloro_horas_raw,
       cloro_on_raw,
-      b1_marcha_c, b2_marcha_c, b1_falla_c, b2_falla_c
+      b1_marcha_c, b2_marcha_c, b1_falla_c, b2_falla_c,
+      b1_espera_s, b2_espera_s, b1_comunica, b2_comunica
     ] = await Promise.all([
       fluxLast('bombas','marcha','bomba','bomba1'),
       fluxLast('bombas','falla','bomba','bomba1'),
@@ -645,6 +685,12 @@ async function fetchInflux(){
       fluxLast('bombas','b2_marcha'),
       fluxLast('bombas','b1_falla'),
       fluxLast('bombas','b2_falla'),
+      // Protección de 300s y comunicación — los escribe maestro_cisterna.py,
+      // a partir de lo que cada bomba informa en su mensaje MQTT.
+      fluxLast('bombas','b1_espera_s'),
+      fluxLast('bombas','b2_espera_s'),
+      fluxLast('bombas','b1_comunica'),
+      fluxLast('bombas','b2_comunica'),
     ]);
 
     document.getElementById('influx-error').style.display='none';
@@ -678,6 +724,11 @@ async function fetchInflux(){
     set('b1-horas', fmtHoras(b1_horas_raw));
     set('b2-horas', fmtHoras(b2_horas_raw));
     set('cist-cloro-horas', fmtHoras(cloro_horas_raw));
+
+    setProteccion('b1', b1_espera_s);
+    setProteccion('b2', b2_espera_s);
+    setComunicacion('b1', b1_comunica);
+    setComunicacion('b2', b2_comunica);
 
     const pct  = cist_pct  ? Math.round(parseFloat(cist_pct)) : 0;
     const zona = cist_zona || 'SIN_DATO';
