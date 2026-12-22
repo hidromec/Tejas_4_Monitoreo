@@ -231,6 +231,10 @@ footer span{color:var(--cyan);}
               <span class="srow-label">Protección</span>
               <span class="srow-value gray" id="b1-proteccion">—</span>
             </div>
+            <div class="srow">
+              <span class="srow-label">Red eléctrica</span>
+              <span class="srow-value green" id="b1-red">—</span>
+            </div>
           </div>
 
           <div class="status-section">
@@ -387,6 +391,10 @@ footer span{color:var(--cyan);}
               <span class="srow-label">Protección</span>
               <span class="srow-value gray" id="b2-proteccion">—</span>
             </div>
+            <div class="srow">
+              <span class="srow-label">Red eléctrica</span>
+              <span class="srow-value green" id="b2-red">—</span>
+            </div>
           </div>
 
           <div class="status-section">
@@ -504,6 +512,22 @@ function setProteccion(prefix, esperaS){
   } else {
     set(prefix+'-proteccion', 'Sin restricción');
     cls(prefix+'-proteccion', 'gray');
+  }
+}
+
+// Falla de red eléctrica (protección de alta/baja tensión). Lo lee cada
+// esclavo por PIN_FALLA_RED y lo publica como "falla_red"; la cisterna lo
+// retransmite como b1_falla_red / b2_falla_red dentro del measurement
+// "bombas". Se muestra aparte de la falla general de la bomba porque es
+// una causa distinta (protección eléctrica, no falla del motor/contactor).
+function setRedElectrica(prefix, fallaRed){
+  const enFalla = isOn(fallaRed);
+  if(enFalla){
+    set(prefix+'-red', '⚡ FALLA DE RED');
+    cls(prefix+'-red', 'red');
+  } else {
+    set(prefix+'-red', '✓ Normal');
+    cls(prefix+'-red', 'green');
   }
 }
 
@@ -694,7 +718,8 @@ async function fetchInflux(){
       cloro_on_raw,
       b1_marcha_c, b2_marcha_c, b1_falla_c, b2_falla_c,
       b1_espera_s, b2_espera_s, b1_comunica, b2_comunica,
-      b1_last_time, b2_last_time, cist_last_time
+      b1_last_time, b2_last_time, cist_last_time,
+      b1_falla_red, b2_falla_red
     ] = await Promise.all([
       fluxLast('bombas','marcha','bomba','bomba1'),
       fluxLast('bombas','falla','bomba','bomba1'),
@@ -733,6 +758,10 @@ async function fetchInflux(){
       fluxLastTime('bombas','marcha','bomba','bomba1'),
       fluxLastTime('bombas','marcha','bomba','bomba2'),
       fluxLastTime('nivel_cisterna','zona'),
+      // Falla de red eléctrica (protección alta/baja tensión), retransmitida
+      // por la cisterna dentro del measurement "bombas".
+      fluxLast('bombas','b1_falla_red'),
+      fluxLast('bombas','b2_falla_red'),
     ]);
 
     document.getElementById('influx-error').style.display='none';
@@ -780,6 +809,8 @@ async function fetchInflux(){
     setProteccion('b2', b2_espera_s);
     setComunicacion('b1', b1_comunica);
     setComunicacion('b2', b2_comunica);
+    setRedElectrica('b1', b1_falla_red);
+    setRedElectrica('b2', b2_falla_red);
 
     const pct  = cist_pct  ? Math.round(parseFloat(cist_pct)) : 0;
     const zona = cist_zona || 'SIN_DATO';
