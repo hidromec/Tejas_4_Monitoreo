@@ -902,13 +902,29 @@ async function fluxRange(measurement,field,tag,tagVal){
   }).filter(Boolean).sort((a,b)=>a.x-b.x);
 }
 
+// Escala una serie binaria (0/1) multiplicando su valor por un factor, para
+// que distintas series de "marcha" (0/1) no se dibujen todas pisadas sobre
+// la misma línea en 0 y 1: cada una queda en su propia "franja" horizontal
+// dentro del eje yB (0 a 1), y null se mantiene como null (hueco, sin dato).
+function escalarSerie(data, factor){
+  return data.map(p => ({ x:p.x, y: p.y===null ? null : p.y*factor }));
+}
+
 async function renderChart(){
-  const [dNivel,dB1,dB2,dCloro]=await Promise.all([
+  const [dNivel,dB1raw,dB2raw,dCloroRaw]=await Promise.all([
     fluxRange('nivel_cisterna','nivel_pct'),
     fluxRange('bombas','marcha','bomba','bomba1'),
     fluxRange('bombas','marcha','bomba','bomba2'),
     fluxRange('bombas','cloro_on'),
   ]);
+
+  // Cloro: su "1" se dibuja a la altura 0.1 del eje yB.
+  // Bomba 1: su "1" se dibuja a la altura 0.2 del eje yB.
+  // Bomba 2: su "1" se dibuja a la altura 0.3 del eje yB.
+  const dCloro = escalarSerie(dCloroRaw, 0.1);
+  const dB1    = escalarSerie(dB1raw,    0.2);
+  const dB2    = escalarSerie(dB2raw,    0.3);
+
   const ctx=document.getElementById('chart-historico').getContext('2d');
   const cfg={
     type:'line',
@@ -925,7 +941,19 @@ async function renderChart(){
         legend:{labels:{color:'#78909c',font:{size:10},boxWidth:12}},
         tooltip:{backgroundColor:'#0e1820',borderColor:'#243548',borderWidth:1,
           titleColor:'#eceff1',bodyColor:'#78909c',
-          callbacks:{title:items=>{const d=new Date(items[0].parsed.x);return d.toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});}}}
+          callbacks:{
+            title:items=>{const d=new Date(items[0].parsed.x);return d.toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});},
+            // Como los valores están escalados (0.1/0.2/0.3) para no pisarse
+            // en el gráfico, en el tooltip se muestran "destraducidos" a 0/1.
+            label:item=>{
+              if(item.dataset.yAxisID==='yB'){
+                const factor = item.dataset.label==='Cloro'?0.1:item.dataset.label==='B1 Marcha'?0.2:0.3;
+                const raw = item.parsed.y===null ? null : Math.round(item.parsed.y/factor);
+                return `${item.dataset.label}: ${raw===null?'—':raw}`;
+              }
+              return `${item.dataset.label}: ${item.parsed.y}`;
+            }
+          }}
       },
       scales:{
         x:{type:'time',time:{unit:'hour',displayFormats:{hour:'dd/MM HH:mm'}},
