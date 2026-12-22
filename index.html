@@ -82,6 +82,7 @@ main{flex:1;display:flex;flex-direction:column;padding:20px 16px 10px;}
 .pump-circle.marcha{border-color:var(--green);box-shadow:0 0 10px rgba(0,230,118,.4);}
 .pump-circle.falla{border-color:var(--red);box-shadow:0 0 10px rgba(255,23,68,.4);}
 .pump-circle.detenida{border-color:var(--gray);}
+.pump-circle.sin_comm{border-color:var(--red);border-style:dashed;box-shadow:0 0 8px rgba(255,23,68,.25);}
 .pump-impeller{width:20px;height:20px;}
 .pump-impeller.spin{animation:spinImpeller 0.8s linear infinite;transform-origin:center;}
 @keyframes spinImpeller{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
@@ -92,6 +93,7 @@ main{flex:1;display:flex;flex-direction:column;padding:20px 16px 10px;}
 .pump-badge.marcha{color:var(--green);}
 .pump-badge.falla{color:var(--red);}
 .pump-badge.detenida{color:var(--gray);}
+.pump-badge.sin_comm{color:var(--red);animation:pls .8s infinite alternate;}
 
 /* STATUS SECTIONS */
 .status-section{background:var(--bg-inner);border:1px solid var(--border-dim);border-radius:8px;padding:7px 10px;margin-bottom:7px;}
@@ -416,6 +418,7 @@ footer span{color:var(--cyan);}
     <div class="legend-item"><div class="leg-dot" style="background:var(--green);box-shadow:0 0 5px var(--green)"></div>MARCHANDO</div>
     <div class="legend-item"><div class="leg-dot" style="background:var(--red);box-shadow:0 0 5px var(--red)"></div>FALLA</div>
     <div class="legend-item"><div class="leg-dot" style="background:var(--gray)"></div>DETENIDA</div>
+    <div class="legend-item"><div class="leg-dot" style="background:var(--red);border:1px dashed var(--red)"></div>SIN COMUNICACIÓN</div>
     <div class="legend-item">
       <svg width="24" height="8"><line x1="0" y1="4" x2="24" y2="4" stroke="var(--cyan)" stroke-width="2" stroke-dasharray="4 4"/></svg>
       CAÑO ACTIVO
@@ -468,27 +471,45 @@ const isOn = v => v!==null && v!==undefined && v!=='' && parseFloat(v)===1;
 const pick = (a,b) => (a!==null && a!==undefined && a!=='') ? a : b;
 
 // ── Estado bombas (reusado también para la bomba de cloro) ──
-function setPump(prefix, marcha, falla, detenida){
+// CORRECCIÓN: ahora recibe "comunica" (por defecto true, para la bomba de
+// cloro que no tiene este concepto). Si comunica===false, la tarjeta deja
+// de confiar en el último "marcha" guardado en InfluxDB (que puede ser
+// viejo, de antes del corte) y pasa a "SIN COMUNICACIÓN": no marcha, no
+// falla, ícono quieto. Antes, al cortarse la comunicación, acá seguía
+// entrando el último valor de "marcha" (1) tal cual estaba guardado, y la
+// tarjeta decía "EN MARCHA" aunque la fila de Comunicación ya mostrara
+// "SIN COMUNICACIÓN" — quedaban contradichas entre sí.
+function setPump(prefix, marcha, falla, detenida, comunica){
+  if(comunica === undefined) comunica = true; // compatibilidad (ej. cloro)
+
   const pc  = document.getElementById('pc-'+prefix);
   const pi  = document.getElementById('pi-'+prefix);
   const bdg = document.getElementById(prefix+'-badge');
   const txt = document.getElementById(prefix+'-estado-txt');
 
   let estado, color, clsName;
-  if(falla){        estado='CON FALLA';   color='var(--red)';   clsName='falla'; }
-  else if(marcha){  estado='EN MARCHA';   color='var(--green)'; clsName='marcha'; }
-  else {            estado='DETENIDA';    color='var(--gray)';  clsName='detenida'; }
+  if(!comunica){
+    estado='SIN COMUNICACIÓN'; color='var(--red)'; clsName='sin_comm';
+    marcha=false; falla=false; // no se puede afirmar nada sobre su estado real
+  } else if(falla){
+    estado='CON FALLA';   color='var(--red)';   clsName='falla';
+  } else if(marcha){
+    estado='EN MARCHA';   color='var(--green)'; clsName='marcha';
+  } else {
+    estado='DETENIDA';    color='var(--gray)';  clsName='detenida';
+  }
 
   if(pc){ pc.className='pump-circle '+clsName; }
   if(pi){
     pi.querySelectorAll('circle').forEach(el=>el.setAttribute('fill',color));
     pi.querySelectorAll('path').forEach(el=>{ el.setAttribute('stroke',color); el.setAttribute('fill','none'); });
-    if(marcha && !falla) pi.classList.add('spin'); else pi.classList.remove('spin');
+    if(marcha && !falla && comunica) pi.classList.add('spin'); else pi.classList.remove('spin');
   }
   if(bdg){ bdg.className='pump-badge '+clsName; bdg.textContent=estado; }
   if(txt){ txt.textContent=estado; txt.style.color=color; txt.style.fontWeight='700'; }
 
-  return marcha && !falla; // activa para el caño
+  // El caño solo se anima si realmente está comunicando Y marchando sin falla.
+  return comunica && marcha && !falla;
 }
 
 // Protección de 300s tras un corte de comunicación: mientras espera_s>0 la
@@ -745,9 +766,17 @@ async function fetchInflux(){
     const b2f = isOn(pick(b2_falla,  b2_falla_c));
     const b2d = isOn(b2_detenida);
 
-    // Cada caño se anima SOLO si su bomba está girando (en marcha y sin falla).
-    _pipe1Active = setPump('b1', b1m, b1f, b1d);
-    _pipe2Active = setPump('b2', b2m, b2f, b2d);
+    // CORRECCIÓN: se calcula la comunicación ANTES de pintar la bomba, y se
+    // la pasa a setPump(). Así, si comunica=0, la tarjeta no puede mostrar
+    // "EN MARCHA" con el último valor viejo: setPump lo fuerza a "SIN
+    // COMUNICACIÓN" sin importar lo que diga b1_marcha/b2_marcha.
+    const b1Com = isOn(b1_comunica);
+    const b2Com = isOn(b2_comunica);
+
+    // Cada caño se anima SOLO si su bomba está girando (en marcha, sin falla
+    // Y comunicando en este momento).
+    _pipe1Active = setPump('b1', b1m, b1f, b1d, b1Com);
+    _pipe2Active = setPump('b2', b2m, b2f, b2d, b2Com);
 
     const cloroOn = isOn(cloro_on_raw);
     setPump('cloro', cloroOn, false, !cloroOn);
