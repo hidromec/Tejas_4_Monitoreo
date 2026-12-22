@@ -178,6 +178,7 @@ footer span{color:var(--cyan);}
 </header>
 
 <main>
+  <div class="scene-label">VISTA GENERAL DEL SISTEMA</div>
   <div id="influx-error" class="influx-error">⚠ Sin conexión con base de datos — datos desactualizados</div>
 
   <div class="scene-wrap">
@@ -329,7 +330,7 @@ footer span{color:var(--cyan);}
           </div>
 
           <div class="status-section">
-            <div class="ss-title">CISTERNA</div>
+            <div class="ss-title">SISTEMA CLORO</div>
             <div class="srow">
               <span class="srow-label">Temp. CPU</span>
               <span class="srow-value cyan" id="cist-temp">—</span>
@@ -902,18 +903,20 @@ async function fluxRange(measurement,field,tag,tagVal){
 }
 
 async function renderChart(){
-  const [dNivel,dB1,dB2]=await Promise.all([
+  const [dNivel,dB1,dB2,dCloro]=await Promise.all([
     fluxRange('nivel_cisterna','nivel_pct'),
     fluxRange('bombas','marcha','bomba','bomba1'),
     fluxRange('bombas','marcha','bomba','bomba2'),
+    fluxRange('bombas','cloro_on'),
   ]);
   const ctx=document.getElementById('chart-historico').getContext('2d');
   const cfg={
     type:'line',
     data:{datasets:[
-      {label:'Nivel Cisterna (%)',data:dNivel,borderColor:'#00e5ff',backgroundColor:'rgba(0,229,255,.08)',borderWidth:1.5,pointRadius:0,tension:0.3,yAxisID:'yN',spanGaps:false},
+      {label:'Nivel Cisterna (%)',data:dNivel,borderColor:'#00e5ff',backgroundColor:'rgba(0,229,255,.18)',fill:'origin',borderWidth:1.5,pointRadius:0,tension:0.3,yAxisID:'yN',spanGaps:false},
       {label:'B1 Marcha',        data:dB1,   borderColor:'#00e676',backgroundColor:'rgba(0,230,118,.08)',borderWidth:1.5,pointRadius:0,tension:0,  yAxisID:'yB',spanGaps:false},
       {label:'B2 Marcha',        data:dB2,   borderColor:'#ffab00',backgroundColor:'rgba(255,171,0,.06)', borderWidth:1.5,pointRadius:0,tension:0,  yAxisID:'yB',spanGaps:false},
+      {label:'Cloro',            data:dCloro,borderColor:'#d500f9',backgroundColor:'rgba(213,0,249,.06)',borderWidth:1.5,pointRadius:0,tension:0,  yAxisID:'yB',spanGaps:false},
     ]},
     options:{
       responsive:true,maintainAspectRatio:false,
@@ -935,7 +938,7 @@ async function renderChart(){
       }
     }
   };
-  if(_chart){ _chart.data.datasets.forEach((ds,i)=>{ds.data=[dNivel,dB1,dB2][i];}); _chart.update('none'); }
+  if(_chart){ _chart.data.datasets.forEach((ds,i)=>{ds.data=[dNivel,dB1,dB2,dCloro][i];}); _chart.update('none'); }
   else{ _chart=new Chart(ctx,cfg); }
 }
 
